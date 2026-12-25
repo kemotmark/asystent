@@ -3,13 +3,16 @@ name = "asystent"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
+    "flask>=3.1.0",
+    "huggingface-hub>=0.36.0",
     "nicegui>=4.2.0",
     "numpy>=2.4.6",
     "openai>=3.76.1",
     "python-docx>=1.2.0",
-    "rank-bm25>=0.2.2",
+    "pypdf>=5.0.0",
+    "rank-bm25>=0.2.2",  
     "sentence-transformers>=6.3.0",
 ]
 
