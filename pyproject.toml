@@ -1,0 +1,21 @@
+[project]
+name = "asystent"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "nicegui>=4.2.0",
+    "numpy>=2.4.6",
+    "openai>=3.76.1",
+    "python-docx>=1.2.0",
+    "rank-bm25>=0.2.2",
+    "sentence-transformers>=6.3.0",
+]
+
+[project.scripts]
+asystent = "asystent:main"
+
+[build-system]
+requires = ["uv_build>=0.12.3,<0.13.0"]
+build-backend = "uv_build"
