@@ -3,20 +3,48 @@ import os
 import pickle
 import re
 import numpy as np
+from huggingface_hub import snapshot_download
 from rank_bm25 import BM25Okapi
 from sentence_transformers import SentenceTransformer
 from src.models import FragmentDokumentu
 
 
+DEFAULT_MODEL_REPO = "sdadas/mmlw-retrieval-roberta-base"
+
+
 class HybridRetriever:
     def __init__(
         self,
-        model_name: str = "sdadas/mmlw-retrieval-roberta-base",
+        model_name: str = DEFAULT_MODEL_REPO,
         sciezka_indeksu: str = "indeks_bazy.pkl",
+        model_folder: str | None = None,
     ):
         self.model_name = model_name
         self.sciezka_indeksu = sciezka_indeksu
-        self.model = SentenceTransformer(model_name)
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.model_path = os.path.abspath(
+            model_folder or os.path.join(project_root, "model", model_name.rsplit("/", 1)[-1])
+        )
+
+        required_model_files = ("config.json", "modules.json")
+        model_is_ready = os.path.isdir(self.model_path) and all(
+            os.path.isfile(os.path.join(self.model_path, nazwa))
+            for nazwa in required_model_files
+        )
+        if not model_is_ready:
+            os.makedirs(self.model_path, exist_ok=True)
+            snapshot_download(
+                repo_id=model_name,
+                local_dir=self.model_path,
+                local_dir_use_symlinks=False,
+            )
+
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
+        os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+        self.model = SentenceTransformer(
+            self.model_path,
+            local_files_only=True,
+        )
         self.fragmenty: list[FragmentDokumentu] = []
         self.wektory: np.ndarray | None = None
         self.bm25: BM25Okapi | None = None
@@ -24,20 +52,28 @@ class HybridRetriever:
 
     @staticmethod
     def _tokenizuj(tekst: str) -> list[str]:
-        # Zachowujemy też znak § oraz liczby, żeby BM25 świetnie łapał paragrafy!
-        return re.findall(r"§|\w+", tekst.lower())
+        # Zachowujemy teĹĽ znak Â§ oraz liczby, ĹĽeby BM25 Ĺ›wietnie Ĺ‚apaĹ‚ paragrafy!
+        return re.findall(r"Â§|\w+", tekst.lower())
 
     @staticmethod
     def oblicz_hash_folderu(sciezka_folderu: str) -> str:
-        """Tworzy unikalny odcisk palca na podstawie nazw plików, ich rozmiaru i daty modyfikacji."""
+        """Tworzy unikalny odcisk palca na podstawie nazw plikĂłw, ich rozmiaru i daty modyfikacji."""
         hasher = hashlib.sha256()
         if not os.path.exists(sciezka_folderu):
             return ""
-        for nazwa in sorted(os.listdir(sciezka_folderu)):
-            if nazwa.endswith(".docx") and not nazwa.startswith("~$"):
-                pelna_sciezka = os.path.join(sciezka_folderu, nazwa)
-                stat = os.stat(pelna_sciezka)
-                hasher.update(f"{nazwa}:{stat.st_size}:{stat.st_mtime}".encode("utf-8"))
+        sciezki = []
+        for katalog, _, nazwy in os.walk(sciezka_folderu):
+            for nazwa in nazwy:
+                if nazwa.startswith("~$"):
+                    continue
+                if os.path.splitext(nazwa)[1].lower() not in (".doc", ".docx", ".pdf"):
+                    continue
+                sciezki.append(os.path.join(katalog, nazwa))
+
+        for pelna_sciezka in sorted(sciezki):
+            stat = os.stat(pelna_sciezka)
+            relatywna = os.path.relpath(pelna_sciezka, sciezka_folderu).replace(os.sep, "/")
+            hasher.update(f"{relatywna}:{stat.st_size}:{stat.st_mtime}".encode("utf-8"))
         return hasher.hexdigest()
 
     def zapisz_na_dysk(self) -> None:
@@ -52,7 +88,7 @@ class HybridRetriever:
             pickle.dump(dane, f)
 
     def wczytaj_z_dysku(self, oczekiwany_hash: str) -> bool:
-        """Próbuje wczytać gotowy indeks z dysku. Zwraca True, jeśli indeks jest aktualny."""
+        """PrĂłbuje wczytaÄ‡ gotowy indeks z dysku. Zwraca True, jeĹ›li indeks jest aktualny."""
         if not os.path.exists(self.sciezka_indeksu):
             return False
         try:
@@ -70,7 +106,7 @@ class HybridRetriever:
         return False
 
     def indeksuj(self, fragmenty: list[FragmentDokumentu], hash_folderu: str = "") -> None:
-        """Buduje indeks wektorowy i BM25, a następnie zapisuje go na dysk."""
+        """Buduje indeks wektorowy i BM25, a nastÄ™pnie zapisuje go na dysk."""
         self.fragmenty = fragmenty
         self.aktualny_hash = hash_folderu
 
